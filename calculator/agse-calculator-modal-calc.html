@@ -1,0 +1,478 @@
+<!--
+  ФИНАЛЬНАЯ ВСТАВКА — новый попап #modal-calc
+  ============================================
+  ВАЖНО: #modal-order трогать не нужно — он используется где-то ещё
+  ("Заказать проект"). Этот блок — НОВЫЙ, отдельный, со своим id.
+
+  Что сделать:
+  1. Найдите в шаблоне место, где лежит <div id="modal-order" class="modal">...</div>,
+     и сразу рядом (до или после) вставьте ВЕСЬ этот файл как новый блок.
+  2. У кнопки "Калькулятор" поменяйте:
+       data-src="#modal-order"   →   data-src="#modal-calc"
+     Больше в кнопке ничего менять не нужно:
+       <a href="#" class="btn btn--white btn--pulsed intro-slide-new__btn fancy-modal"
+          data-src="#modal-calc">Калькулятор</a>
+
+  Форма использует ТЕ ЖЕ конвенции, что и ваша форма "Заказать проект":
+    - class="ajax-form vertical-form"      — чтобы её подхватил общий JS-обработчик отправки
+    - class="input-group" / "input-text"   — стили текстовых полей как у вас
+    - data-label="..."                      — подпись поля в письме/CRM
+    - data-req="true"                       — обязательные поля (как у email/телефона в modal-order)
+    - class="form-privacy text-micro"       — блок согласия, 1-в-1 как в modal-order
+    - <button type="submit" class="btn">    — чтобы сработали ваши стили/JS кнопки отправки
+
+  Слайдеры/переключатель газа — кастомный UI, но их значения на каждое
+  изменение записываются в скрытые <input type="hidden" name="..." data-label="...">
+  внутри той же формы — так что при отправке через ваш ajax-form они уйдут
+  вместе с остальными полями, как обычные данные формы.
+
+  ПРОВЕРЬТЕ ПОСЛЕ ВСТАВКИ: откройте форму, заполните, отправьте и посмотрите
+  либо письмо/CRM-запись, либо Network-запрос в devtools — что все поля
+  (gas_type, performance, purity, pressure, comment) действительно доходят
+  и подписаны так, как нужно. Названия полей (name="...") можно свободно
+  менять под то, что ждёт ваш обработчик.
+-->
+<style>
+  #modal-calc {
+    --ags-text: #1a1f27;
+    --ags-text-muted: #5b6472;
+    --ags-border: #d7dbe2;
+    --ags-surface-alt: #f3f4f7;
+    --ags-surface: #ffffff;
+    --ags-accent-o2: #1f6fd6;
+    --ags-accent-o2-ink: #ffffff;
+    --ags-accent-n2: #c98a1f;
+    --ags-accent-n2-ink: #1a1204;
+    --ags-accent: var(--ags-accent-o2);
+    --ags-accent-ink: var(--ags-accent-o2-ink);
+    --ags-radius: 10px;
+    --ags-font-mono: "Consolas", "SFMono-Regular", Menlo, "Roboto Mono", monospace;
+  }
+  #modal-calc .ags-calc[data-gas="n2"] {
+    --ags-accent: var(--ags-accent-n2);
+    --ags-accent-ink: var(--ags-accent-n2-ink);
+  }
+  #modal-calc .ags-calc * { box-sizing: border-box; }
+
+  /* --- gas toggle --- */
+  #modal-calc .ags-gas-switch {
+    display: inline-grid;
+    grid-template-columns: 1fr 1fr;
+    position: relative;
+    background: var(--ags-surface-alt);
+    border: 1px solid var(--ags-border);
+    border-radius: 999px;
+    padding: 4px;
+    width: 100%;
+    max-width: 420px;
+    margin: 4px 0 20px;
+  }
+  #modal-calc .ags-gas-switch .ags-thumb {
+    position: absolute;
+    top: 4px; bottom: 4px; left: 4px;
+    width: calc(50% - 4px);
+    border-radius: 999px;
+    background: var(--ags-accent);
+    transition: transform .22s cubic-bezier(.4,0,.2,1), background .22s ease;
+  }
+  #modal-calc .ags-calc[data-gas="o2"] .ags-thumb { transform: translateX(0); }
+  #modal-calc .ags-calc[data-gas="n2"] .ags-thumb { transform: translateX(100%); }
+  #modal-calc .ags-gas-switch button {
+    position: relative;
+    z-index: 1;
+    border: 0;
+    background: transparent;
+    padding: 10px 14px;
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: .02em;
+    cursor: pointer;
+    color: var(--ags-text-muted);
+    border-radius: 999px;
+    transition: color .18s ease;
+  }
+  #modal-calc .ags-calc[data-gas="o2"] button[data-gas-btn="o2"],
+  #modal-calc .ags-calc[data-gas="n2"] button[data-gas-btn="n2"] { color: var(--ags-accent-ink); }
+  #modal-calc .ags-gas-switch button:focus-visible { outline: 2px solid var(--ags-accent); outline-offset: 2px; }
+
+  /* --- parameter cards --- */
+  #modal-calc .ags-card {
+    background: var(--ags-surface-alt);
+    border: 1px solid var(--ags-border);
+    border-radius: var(--ags-radius);
+    padding: 16px 18px;
+    margin-bottom: 12px;
+  }
+  #modal-calc .ags-step-label {
+    font-family: var(--ags-font-mono);
+    font-size: 11px;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--ags-accent);
+    margin: 0 0 4px;
+  }
+  #modal-calc .ags-card h3 {
+    font-size: 15px;
+    font-weight: 700;
+    margin: 0 0 12px;
+    color: var(--ags-text);
+  }
+  #modal-calc .ags-value-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  #modal-calc .ags-value-row label { font-size: 13px; color: var(--ags-text-muted); }
+  #modal-calc .ags-value-readout {
+    font-family: var(--ags-font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ags-text);
+  }
+  #modal-calc .ags-value-readout .unit { font-weight: 400; color: var(--ags-text-muted); font-size: 12.5px; margin-left: 3px; }
+
+  #modal-calc input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--ags-border);
+    margin: 10px 0 6px;
+  }
+  #modal-calc input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: var(--ags-surface);
+    border: 3px solid var(--ags-accent);
+    cursor: pointer;
+    margin-top: -7px;
+  }
+  #modal-calc input[type="range"]::-moz-range-thumb {
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: var(--ags-surface);
+    border: 3px solid var(--ags-accent);
+    cursor: pointer;
+  }
+  #modal-calc input[type="range"]:disabled { opacity: .4; }
+
+  #modal-calc .ags-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  #modal-calc .ags-chip {
+    font-family: var(--ags-font-mono);
+    font-size: 12px;
+    border: 1px solid var(--ags-border);
+    background: var(--ags-surface);
+    color: var(--ags-text-muted);
+    border-radius: 6px;
+    padding: 4px 9px;
+    cursor: pointer;
+  }
+  #modal-calc .ags-chip:hover { border-color: var(--ags-accent); color: var(--ags-text); }
+  #modal-calc .ags-chip[aria-pressed="true"] {
+    background: var(--ags-accent);
+    border-color: var(--ags-accent);
+    color: var(--ags-accent-ink);
+  }
+  #modal-calc .ags-chip:disabled { opacity: .5; cursor: not-allowed; }
+
+  #modal-calc select.ags-select {
+    width: 100%;
+    font-size: 14px;
+    color: var(--ags-text);
+    background: var(--ags-surface);
+    border: 1px solid var(--ags-border);
+    border-radius: 8px;
+    padding: 9px 10px;
+  }
+  #modal-calc select.ags-select:disabled { opacity: .5; }
+
+  #modal-calc .ags-notsure {
+    display: flex; align-items: center; gap: 7px;
+    font-size: 12.5px; color: var(--ags-text-muted);
+    margin-top: 10px; cursor: pointer;
+    user-select: none;
+  }
+  #modal-calc .ags-notsure input { accent-color: var(--ags-accent); width: 15px; height: 15px; }
+
+  /* --- summary strip --- */
+  #modal-calc .ags-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    background: #1b1f27;
+    color: #e7eaef;
+    border-radius: var(--ags-radius);
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    font-family: var(--ags-font-mono);
+    font-size: 12.5px;
+  }
+  #modal-calc .ags-summary b { font-variant-numeric: tabular-nums; }
+  #modal-calc .ags-summary span { color: #8b93a1; margin-right: 4px; }
+</style>
+
+<div id="modal-calc" class="modal">
+	<p class="h1 modal__title">Калькулятор станции</p>
+	<p class="modal__descr">Укажите параметры азотной или кислородной станции&nbsp;— рассчитаем и&nbsp;пришлём предложение</p>
+
+	<form class="ajax-form vertical-form ags-calc" id="agsCalcForm" data-gas="o2">
+
+		<input type="hidden" value="Форма: попап - Калькулятор станции" name="form_subject">
+		<input type="hidden" value="https://<?= $_SERVER['HTTP_HOST'] . strtok($_SERVER['REQUEST_URI'], '?') ?>" name="site_page" data-label="Со страницы сайта">
+
+		<div class="ags-gas-switch" role="group" aria-label="Тип станции">
+			<div class="ags-thumb" aria-hidden="true"></div>
+			<button type="button" data-gas-btn="o2" aria-pressed="true">Кислородная (O₂)</button>
+			<button type="button" data-gas-btn="n2" aria-pressed="false">Азотная (N₂)</button>
+		</div>
+		<input type="hidden" name="gas_type" id="gasTypeInput" data-label="Тип станции" value="Кислородная (O2)">
+
+		<div class="ags-summary">
+			<div><span>Тип:</span><b id="npGas">O₂</b></div>
+			<div><span>Произв.:</span><b id="npPerf">100 Нм³/ч</b></div>
+			<div><span>Чистота:</span><b id="npPurity">95%</b></div>
+			<div><span>Давление:</span><b id="npPressure">8 бар</b></div>
+		</div>
+
+		<div class="ags-card">
+			<p class="ags-step-label">Параметр</p>
+			<h3>Производительность</h3>
+			<div class="ags-value-row">
+				<label for="perfRange">Объём газа на выходе</label>
+				<span class="ags-value-readout"><span id="perfReadout">100</span><span class="unit">Нм³/ч</span></span>
+			</div>
+			<input type="range" id="perfRange" min="1" max="2000" step="1" value="100">
+			<div class="ags-chips" id="perfChips"></div>
+			<label class="ags-notsure">
+				<input type="checkbox" id="perfNotSure">
+				Не уверен — подберите производительность за меня
+			</label>
+		</div>
+		<input type="hidden" name="performance" id="perfInput" data-label="Производительность, Нм³/ч" value="100">
+
+		<div class="ags-card">
+			<p class="ags-step-label">Параметр</p>
+			<h3>Чистота газа</h3>
+
+			<div id="purityO2Wrap">
+				<div class="ags-value-row">
+					<label for="purityRange">Концентрация O₂</label>
+					<span class="ags-value-readout"><span id="purityReadout">95</span><span class="unit">%</span></span>
+				</div>
+				<input type="range" id="purityRange" min="90" max="99.5" step="0.1" value="95">
+				<div class="ags-chips" id="purityChips"></div>
+			</div>
+
+			<div id="purityN2Wrap" style="display:none;">
+				<label for="puritySelect" style="display:block; font-size:13px; color:var(--ags-text-muted); margin-bottom:6px;">Концентрация N₂</label>
+				<select id="puritySelect" class="ags-select">
+					<option value="95">95% — техническая</option>
+					<option value="97">97%</option>
+					<option value="99">99%</option>
+					<option value="99.5">99.5%</option>
+					<option value="99.9" selected>99.9%</option>
+					<option value="99.95">99.95%</option>
+					<option value="99.99">99.99%</option>
+					<option value="99.999">99.999% — особо чистый</option>
+				</select>
+			</div>
+
+			<label class="ags-notsure">
+				<input type="checkbox" id="purityNotSure">
+				Не уверен — подберите чистоту газа за меня
+			</label>
+		</div>
+		<input type="hidden" name="purity" id="purityInput" data-label="Чистота газа, %" value="95">
+
+		<div class="ags-card">
+			<p class="ags-step-label">Параметр</p>
+			<h3>Давление на выходе</h3>
+			<div class="ags-value-row">
+				<label for="pressureRange">Рабочее давление</label>
+				<span class="ags-value-readout"><span id="pressureReadout">8</span><span class="unit">бар</span></span>
+			</div>
+			<input type="range" id="pressureRange" min="1" max="300" step="1" value="8">
+			<div class="ags-chips" id="pressureChips"></div>
+			<label class="ags-notsure">
+				<input type="checkbox" id="pressureNotSure">
+				Не уверен — подберите давление за меня
+			</label>
+		</div>
+		<input type="hidden" name="pressure" id="pressureInput" data-label="Давление, бар" value="8">
+
+		<label class="input-group">
+			<textarea name="comment" data-label="Комментарий" class="input-text" rows="2"></textarea>
+			<span class="input-group__label">Доп. требования (необязательно)</span>
+		</label>
+
+		<label class="input-group">
+			<input type="text" name="user_name" data-label="Имя пользователя" class="input-text">
+			<span class="input-group__label">Ваше имя</span>
+		</label>
+		<label class="input-group">
+			<input type="text" name="user_company" data-label="Компания" class="input-text">
+			<span class="input-group__label">Компания</span>
+		</label>
+		<label class="input-group">
+			<input type="email" name="user_email" data-label="Email" class="input-text" data-req="true">
+			<span class="input-group__label">E-mail*</span>
+		</label>
+		<label class="input-group">
+			<input type="tel" name="user_tel" data-label="Телефон" class="input-text" data-req="true">
+			<span class="input-group__label">Телефон*</span>
+		</label>
+		<label class="input-group">
+			<input type="text" name="user_region" data-label="Регион" class="input-text">
+			<span class="input-group__label">Город / регион</span>
+		</label>
+
+		<button type="submit" class="btn">Отправить заявку на расчёт</button>
+
+		<div class="form-privacy text-micro">
+			<input type="checkbox" data-req="true" required>
+			Нажимая кнопку, соглашаюсь <br>
+			<a href="/AGS_policy.pdf" target="_blank" download>
+				с пользовательским соглашением по обработке персональных данных и получением материалов от ООО "АГС"
+			</a>
+		</div>
+
+	</form>
+</div>
+
+<script>
+(function () {
+	"use strict";
+	var form = document.getElementById("agsCalcForm");
+
+	var state = { gas: "o2" };
+
+	var gasButtons = form.querySelectorAll("[data-gas-btn]");
+	var gasTypeInput = document.getElementById("gasTypeInput");
+	function setGas(gas) {
+		state.gas = gas;
+		form.setAttribute("data-gas", gas);
+		gasButtons.forEach(function (b) {
+			b.setAttribute("aria-pressed", String(b.getAttribute("data-gas-btn") === gas));
+		});
+		document.getElementById("purityO2Wrap").style.display = gas === "o2" ? "" : "none";
+		document.getElementById("purityN2Wrap").style.display = gas === "n2" ? "" : "none";
+		document.getElementById("npGas").textContent = gas === "o2" ? "O₂" : "N₂";
+		gasTypeInput.value = gas === "o2" ? "Кислородная (O2)" : "Азотная (N2)";
+		updatePurity();
+	}
+	gasButtons.forEach(function (b) {
+		b.addEventListener("click", function () { setGas(b.getAttribute("data-gas-btn")); });
+	});
+
+	function wireRange(rangeId, chipsId, chipValues, readoutId, notSureId, hiddenId, npId, unit) {
+		var range = document.getElementById(rangeId);
+		var readout = document.getElementById(readoutId);
+		var chipsWrap = document.getElementById(chipsId);
+		var notSure = document.getElementById(notSureId);
+		var hidden = document.getElementById(hiddenId);
+		var np = document.getElementById(npId);
+
+		chipValues.forEach(function (v) {
+			var chip = document.createElement("button");
+			chip.type = "button";
+			chip.className = "ags-chip";
+			chip.textContent = v;
+			chip.setAttribute("aria-pressed", String(Number(range.value) === v));
+			chip.addEventListener("click", function () {
+				range.value = v;
+				range.dispatchEvent(new Event("input"));
+			});
+			chipsWrap.appendChild(chip);
+		});
+
+		function refreshChips() {
+			Array.prototype.forEach.call(chipsWrap.children, function (chip, i) {
+				chip.setAttribute("aria-pressed", String(Number(range.value) === chipValues[i]));
+			});
+		}
+
+		function sync() {
+			if (notSure.checked) {
+				hidden.value = "не уверен — подобрать инженеру";
+				np.textContent = "подбор инженером";
+			} else {
+				hidden.value = range.value + " " + unit;
+				np.textContent = range.value + " " + unit;
+			}
+		}
+
+		range.addEventListener("input", function () {
+			readout.textContent = range.value;
+			refreshChips();
+			sync();
+		});
+
+		notSure.addEventListener("change", function () {
+			range.disabled = notSure.checked;
+			chipsWrap.querySelectorAll("button").forEach(function (c) { c.disabled = notSure.checked; });
+			sync();
+		});
+
+		sync();
+	}
+
+	wireRange("perfRange", "perfChips", [10, 25, 50, 100, 250, 500, 1000, 2000], "perfReadout", "perfNotSure", "perfInput", "npPerf", "Нм³/ч");
+	wireRange("pressureRange", "pressureChips", [6, 8, 10, 16, 40, 150, 300], "pressureReadout", "pressureNotSure", "pressureInput", "npPressure", "бар");
+
+	var purityRange = document.getElementById("purityRange");
+	var purityReadout = document.getElementById("purityReadout");
+	var purityChipsWrap = document.getElementById("purityChips");
+	var purityNotSure = document.getElementById("purityNotSure");
+	var purityInput = document.getElementById("purityInput");
+	var puritySelect = document.getElementById("puritySelect");
+	var npPurity = document.getElementById("npPurity");
+	var purityChipValues = [90, 93, 95, 97, 99, 99.5];
+
+	purityChipValues.forEach(function (v) {
+		var chip = document.createElement("button");
+		chip.type = "button";
+		chip.className = "ags-chip";
+		chip.textContent = v + "%";
+		chip.setAttribute("aria-pressed", String(Number(purityRange.value) === v));
+		chip.addEventListener("click", function () {
+			purityRange.value = v;
+			purityRange.dispatchEvent(new Event("input"));
+		});
+		purityChipsWrap.appendChild(chip);
+	});
+
+	function updatePurity() {
+		if (purityNotSure.checked) {
+			purityInput.value = "не уверен — подобрать инженеру";
+			npPurity.textContent = "подбор инженером";
+			return;
+		}
+		if (state.gas === "o2") {
+			purityInput.value = purityRange.value + "%";
+			npPurity.textContent = purityRange.value + "%";
+		} else {
+			purityInput.value = puritySelect.value + "%";
+			npPurity.textContent = puritySelect.value + "%";
+		}
+	}
+
+	purityRange.addEventListener("input", function () {
+		purityReadout.textContent = purityRange.value;
+		Array.prototype.forEach.call(purityChipsWrap.children, function (chip, i) {
+			chip.setAttribute("aria-pressed", String(Number(purityRange.value) === purityChipValues[i]));
+		});
+		updatePurity();
+	});
+	puritySelect.addEventListener("change", updatePurity);
+	purityNotSure.addEventListener("change", function () {
+		purityRange.disabled = purityNotSure.checked;
+		puritySelect.disabled = purityNotSure.checked;
+		purityChipsWrap.querySelectorAll("button").forEach(function (c) { c.disabled = purityNotSure.checked; });
+		updatePurity();
+	});
+
+	updatePurity();
+
+	// Форма НЕ перехватывает submit — отправку выполняет общий обработчик
+	// сайта для .ajax-form (тот же, что у формы "Заказать проект").
+})();
+</script>
